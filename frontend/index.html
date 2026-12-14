@@ -147,6 +147,9 @@
                             <button class="btn primary upscale-btn" id="upscaleBtn" title="Generate at the preset target resolution with the 2x upscaler enabled, then save">
                                 Upscale and save
                             </button>
+                            <button class="btn primary upscale-btn" id="aiUpscaleBtn" title="Rework the image below with an edit model at the resolution set in Settings, then save">
+                                AI Upscale
+                            </button>
                         </div>
                     </div>
 
@@ -289,6 +292,21 @@
                                 </select>
                                 <button class="btn primary" id="refreshModelsBtn">Refresh Models</button>
                             </div>
+                        </div>
+                        <div class="config-field">
+                            <label for="upscaleModel" class="label">Upscale Model:</label>
+                            <select id="upscaleModel" class="select">
+                                <option value="">Loading models...</option>
+                            </select>
+                        </div>
+                        <div class="config-field">
+                            <label for="upscaleFactor" class="label">Upscale Factor:</label>
+                            <select id="upscaleFactor" class="select">
+                                <option value="1.5" selected>1.5x</option>
+                                <option value="2">2x</option>
+                                <option value="3">3x</option>
+                                <option value="4">4x</option>
+                            </select>
                         </div>
                         <div class="config-field">
                             <label for="llmSystemPrompt" class="label">LLM System Prompt:</label>

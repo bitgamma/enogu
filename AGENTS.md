@@ -108,7 +108,7 @@ Services are instantiated via factory functions (`create_llm_service()`) that re
 
 Route modules handle HTTP requests and responses:
 
-- **`generation.py`**: `/api/analyze`, `/api/generate`, plus `/api/profiles` and `/api/presets` listing
+- **`generation.py`**: `/api/analyze`, `/api/generate`, `/api/upscale`, plus `/api/profiles` and `/api/presets` listing
 - **`gallery.py`**: Saved image listing, serving, deletion (`/api/gallery/*`)
 - **`profiles.py`**: Prompt profile CRUD (`/api/profile-editor/*`)
 - **`presets.py`**: Generation preset CRUD (`/api/preset-editor/*`)
@@ -119,6 +119,8 @@ Route modules handle HTTP requests and responses:
 - **`LLMService.analyze_image()`**: Sends image to LLM using tool calling (async)
 - **`LLMService.generate_image()`**: Sends prompt + seed + width/height/upscale + preset parameters to the generation endpoint (async)
 - **`LLMService.list_models()`**: Fetches available LLM models (async)
+- **`LLMService.upscale_image()`**: POSTs the image, multipart, to the edit endpoint at an explicit width and height (async)
+- **`LLMService.list_edit_models()`**: Fetches the models labelled `edit`, i.e. those the edit endpoint runs
 - **`profile.get_profile()`**: Loads extraction prompt with a cache
 - **`preset.get_preset()`**: Loads a preset's generation parameters
 
@@ -139,12 +141,13 @@ The frontend is a modular ES module architecture. Key modules:
 1. **index.html**: Three main views (Generate, Editor, Settings) plus a Gallery view.
 2. **main.js**: Entry point - navigation, event binding, generation flow, action-button wiring (keyed by `ACTION_BUTTONS` config, not array index).
 3. **api.js**: API calls with unified `apiCall`/`fetchJson` error handling.
-4. **state.js**: `DOM` registry, `RESOLUTIONS`, `state`, `ACTION_BUTTONS`, `generateRandomSeed()`.
-5. **ui.js**: View/screen switching, notifications, custom dialog components (`showPrompt`, `showConfirm`), `createAsyncHandler`.
-6. **refresh.js**: Shared `loadProfilesAndUI`/`loadPresetsAndUI`/`refreshProfilesAndUI`/`refreshPresetsAndUI` - avoids circular imports between `main.js` and the editors.
-7. **editor.js**: Shared `executeOperation()` used by both profile and preset editors.
-8. **profile-editor.js** / **preset-editor.js**: Editor logic + operation configs (moved out of `state.js`).
-9. **config-editor.js**: Config loading/saving, LLM model refresh.
+4. **state.js**: `DOM` registry, `state`, `ACTION_BUTTONS`, `generateRandomSeed()`.
+5. **resolution.js**: aspect-ratio table (`RATIOS`) and `computeSize()` - the only place a preset's target megapixels becomes a width/height (pure, no DOM).
+6. **ui.js**: View/screen switching, notifications, custom dialog components (`showPrompt`, `showConfirm`), `createAsyncHandler`.
+7. **refresh.js**: Shared `loadProfilesAndUI`/`loadPresetsAndUI`/`refreshProfilesAndUI`/`refreshPresetsAndUI`, plus the resolution setters (`setCurrentPreset`, `setRatioKey`, `setScale`) that keep the size read-out in sync - avoids circular imports between `main.js` and the editors.
+8. **editor.js**: Shared `executeOperation()` used by both profile and preset editors.
+9. **profile-editor.js** / **preset-editor.js**: Editor logic + operation configs (moved out of `state.js`).
+10. **config-editor.js**: Config loading/saving, LLM model refresh, upscale model list and factor.
 
 ### Profiles vs. Presets
 
@@ -170,6 +173,15 @@ Division of responsibility - deliberately frontend-driven:
 - Scale factors are **per side**: `1.5x` = 2.25x megapixels, `2x` = 4x. `Upscale and save` keeps the current generation's size and only sets the `upscale` flag, so the preset target still governs the requested size.
 - Keep the JS defaults (`PIXELS_PER_MEGAPIXEL`, `DEFAULT_TARGET_MEGAPIXELS`, `DEFAULT_RESOLUTION_DIVISOR`) in sync with `app/config.py`.
 
+### Upscaling
+
+There are two upscalers, both saving to the gallery:
+
+- **Latent (`Upscale and save`)**: a normal generation with `upscale=true` at the same seed and the current per-side scale, so `/api/generate`, the preset parameters and the preset target resolution all apply.
+- **Edit model (`AI Upscale and save`)**: not a generation. It sends the finished image to `{llm_endpoint}/images/edits` (multipart) with `size` set to the uploaded size multiplied by the factor, and an instruction (`UPSCALE_PROMPT`) telling the edit model to add detail without changing content. Because presets describe diffusion generations, no preset parameters are forwarded to the edit route.
+
+The edit-model choices live in the provider configuration: `providers.upscale_model` (default `DEFAULT_UPSCALE_MODEL`) and `providers.upscale_factor` (default `DEFAULT_UPSCALE_FACTOR`), edited on the Settings screen. `/api/config/upscale-models` lists the `edit`-labelled models the endpoint offers so Settings can present them as a picker. `/api/upscale` may override either per request; when it does not, the configured values apply, and the response reports the applied `factor`, `width` and `height` because only the server resolved them. Factors are bounded by `MIN_UPSCALE_FACTOR`/`MAX_UPSCALE_FACTOR`; the backend snaps the requested size to its own pixel grid.
+
 ## Data Flow
 
 ### Image Analysis Flow
@@ -189,6 +201,13 @@ Division of responsibility - deliberately frontend-driven:
 5. The generated image base64 is returned
 6. Image is displayed in the frontend and added to history; optionally saved to the gallery
 
+### Upscale Flow
+
+1. User presses either upscaler on the result screen; the latent one reuses the current seed, the AI one reads model and factor from the configuration
+2. The frontend posts the displayed image (its data URL converted back to a blob) to `/api/upscale`, or re-posts the prompt to `/api/generate` with `upscale=true`
+3. `LLMService.upscale_image()` posts the image to `{llm_endpoint}/images/edits` at the computed size, or `generate_image()` posts to `/images/generations`
+4. The result replaces the displayed image, joins the history and is saved to the gallery
+
 ## API Endpoints
 
 | Method | Endpoint | Description |
@@ -198,6 +217,8 @@ Division of responsibility - deliberately frontend-driven:
 | GET | `/api/presets` | Lists all available presets (name + `target_megapixels` + `resolution_divisor`) |
 | POST | `/api/analyze` | Analyzes an uploaded image and returns a generation prompt |
 | POST | `/api/generate` | Generates an image from a prompt using the OpenAI-compatible endpoint |
+| POST | `/api/upscale` | Upscales an uploaded image with an edit model |
+| GET | `/api/config/upscale-models` | Lists edit-capable models and the configured upscale default |
 | GET | `/api/gallery` | Lists saved generated images |
 | GET | `/api/gallery/{filename}` | Downloads a saved image |
 | DELETE | `/api/gallery` | Deletes all saved images |
@@ -233,8 +254,9 @@ Test modules:
 - `test_image.py`: Image resizing and base64 encoding
 - `test_profile_manager.py`: Profile CRUD operations
 - `test_preset_manager.py`: Preset CRUD operations
-- `test_llm.py`: LLM service tool-call parsing, image generation, and model listing (mocked `httpx`)
+- `test_llm.py`: LLM service tool-call parsing, image generation, upscaling, and model listing (mocked `httpx`)
 - `test_preset_resolution.py`: preset resolution fields (listing, stripping before upstreaming) and `/api/generate` size pass-through
+- `test_upscale_route.py`: `/api/upscale` sizing, gallery saving, rejected factors and non-image uploads
 
 Frontend tests use Node's built-in test runner (no dependencies to install, Node >= 22) and cover `frontend/resolution.js`:
 

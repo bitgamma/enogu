@@ -10,6 +10,8 @@ class ProviderConfig(BaseModel):
     llm_apikey: str = Field(..., description="API key for LLM access")
     llm_model: str = Field(..., description="LLM model name")
     system_prompt: str | None = Field(None, description="Custom system prompt for tool calling")
+    upscale_model: str | None = Field(None, description="Image edit model used for upscaling")
+    upscale_factor: float | None = Field(None, description="Default upscale factor applied to an image")
 
 
 class ProfileSaveRequest(BaseModel):
@@ -47,22 +49,20 @@ class GenerateResponse(BaseModel):
     image: str
 
 
+class UpscaleResponse(BaseModel):
+    """Response from image upscaling."""
+
+    success: bool = True
+    image: str
+    factor: float
+    width: int
+    height: int
+
+
 class ModelListResponse(BaseModel):
     """Response containing available LLM models."""
 
     models: list[str]
-
-
-class ProfileItem(BaseModel):
-    """Single profile item in list response."""
-
-    name: str
-
-
-class ProfileListResponse(BaseModel):
-    """Response containing list of available profiles."""
-
-    profiles: list[ProfileItem]
 
 
 class ProfileContent(BaseModel):
@@ -184,6 +184,12 @@ class ConfigResponse(BaseModel):
     providers: dict
 
 
+class ProviderSaveRequest(BaseModel):
+    """Request body for saving providers configuration."""
+
+    providers: ProviderConfig
+
+
 class ProviderSaveResponse(BaseModel):
     """Response from saving providers configuration."""
 
@@ -206,9 +212,3 @@ class GalleryListResponse(BaseModel):
     """Response containing list of saved images."""
 
     images: list[GalleryItem]
-
-
-class GallerySaveResponse(BaseModel):
-    """Response from saving an image to the gallery."""
-
-    filename: str

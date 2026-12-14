@@ -52,9 +52,9 @@ def handle_api_errors(func: Callable) -> Callable:
     return wrapper
 
 
-def build_llm_headers(apikey: str, content_type: str = "application/json") -> dict:
-    """Build HTTP headers for LLM API requests with optional Bearer authentication."""
-    headers = {"Content-Type": content_type}
+def build_llm_headers(apikey: str, content_type: str | None = "application/json") -> dict:
+    """Headers for LLM requests; content_type=None leaves it unset so httpx writes a multipart boundary."""
+    headers = {} if content_type is None else {"Content-Type": content_type}
     if apikey:
         headers["Authorization"] = f"Bearer {apikey}"
     return headers

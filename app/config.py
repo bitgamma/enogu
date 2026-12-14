@@ -14,12 +14,17 @@ PRESETS_DIR = BASE_DIR / "presets"
 OUTPUT_DIR = BASE_DIR / "output"
 CONFIG_FILE = BASE_DIR / "config.json"
 
+DEFAULT_UPSCALE_MODEL = "Qwen-Image-2.1-Turbo-INT8"
+DEFAULT_UPSCALE_FACTOR = 1.5
+
 _DEFAULT_CONFIG: dict[str, Any] = {
     "server": {"host": "0.0.0.0", "port": 8380},
     "providers": {
         "llm_endpoint": "http://localhost:8000/api/v1",
         "llm_apikey": "",
         "llm_model": "",
+        "upscale_model": DEFAULT_UPSCALE_MODEL,
+        "upscale_factor": DEFAULT_UPSCALE_FACTOR,
     },
 }
 
@@ -86,7 +91,9 @@ DEFAULT_SYSTEM_PROMPT = (
 MAX_LLM_IMAGE_PIXELS = 1_500_000
 LLM_TIMEOUT_SECONDS = 60
 IMAGE_GEN_TIMEOUT_SECONDS = 300
-MAX_SEED_VALUE = (1 << 32) - 1
+UPSCALE_TIMEOUT_SECONDS = 900
+MIN_UPSCALE_FACTOR = 1.0
+MAX_UPSCALE_FACTOR = 4.0
 
 # --- Resolution targeting -------------------------------------------------
 # Presets define a *target resolution in megapixels* (1 MP == 1024 x 1024
@@ -105,10 +112,11 @@ TARGET_MEGAPIXELS_KEY = "target_megapixels"
 RESOLUTION_DIVISOR_KEY = "resolution_divisor"
 RESERVED_PRESET_KEYS = (TARGET_MEGAPIXELS_KEY, RESOLUTION_DIVISOR_KEY)
 
-
-def get_config() -> dict[str, Any]:
-    """Get the in-memory configuration dict."""
-    return _config
+UPSCALE_PROMPT = (
+    "Increase the resolution of this image, recovering fine detail and sharpening "
+    "edges while keeping the subject, composition, pose, colours, lighting and "
+    "art style exactly as they are. Do not add, remove, move or restyle anything."
+)
 
 
 def get_providers() -> dict[str, Any]:

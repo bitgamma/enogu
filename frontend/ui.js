@@ -2,7 +2,6 @@
 
 import { DOM, state } from './state.js';
 
-// View switching (main navigation between Generate, Profiles, Presets, Gallery, Settings)
 export function switchView(hideViews, showView) {
     const hideList = Array.isArray(hideViews) ? hideViews : [hideViews];
 
@@ -63,9 +62,6 @@ export function notify(message, type = 'error', duration = 3000) {
     }
 }
 
-/**
- * Hides the notification.
- */
 export function hideNotification() {
     if (window.notificationTimeout) {
         clearTimeout(window.notificationTimeout);
@@ -218,18 +214,12 @@ export function isMobileDevice() {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 }
 
-/**
- * Setup mobile camera button visibility.
- */
 export function setupMobileCameraButton() {
     if (isMobileDevice()) {
         document.querySelector('.camera-button-container').style.display = 'flex';
     }
 }
 
-/**
- * Start the request elapsed timer.
- */
 export function startRequestTimer() {
     state.requestTimerStart = performance.now();
     if (DOM.requestTimer) DOM.requestTimer.textContent = '0.0s';
@@ -240,9 +230,6 @@ export function startRequestTimer() {
     }, 100);
 }
 
-/**
- * Stop the request elapsed timer.
- */
 export function stopRequestTimer() {
     if (state.requestTimerInterval) {
         clearInterval(state.requestTimerInterval);
@@ -251,9 +238,7 @@ export function stopRequestTimer() {
     state.requestTimerStart = null;
 }
 
-/**
- * Reset application state.
- */
+// Clears state and the DOM that shows it.
 export function resetState() {
     state.selectedFile = null;
     state.currentSeed = null;

@@ -1,7 +1,7 @@
 // Main entry point - initialization and event binding
 
 import { DOM, ACTION_BUTTONS, state, generateRandomSeed } from './state.js';
-import { analyzeImageAPI, generateImageAPI, downloadAllProfiles, downloadAllPresets, loadGallery, deleteGalleryImage, deleteAllGalleryImages } from './api.js';
+import { analyzeImageAPI, generateImageAPI, upscaleImageAPI, downloadAllProfiles, downloadAllPresets, loadGallery, deleteGalleryImage, deleteAllGalleryImages } from './api.js';
 import { showScreen, switchView, resetProgress, hideNotification, showError, showErrorActions, hideErrorActions, setupMobileCameraButton, resetState, createAsyncHandler, showSuccess, showConfirm, startRequestTimer, stopRequestTimer } from './ui.js';
 import { refreshProfilesAndUI, refreshPresetsAndUI, populateProfileSelects, populatePresetSelects, loadProfilesAndUI, loadPresetsAndUI, setCurrentPreset, setRatioKey, setScale, syncRatioSelect } from './refresh.js';
 import { computeSize, presetResolution } from './resolution.js';
@@ -213,6 +213,33 @@ async function saveToGallery() {
         });
         showSuccess('Image saved to gallery');
     };
+}
+
+async function upscaleWithAI() {
+    if (!DOM.resultImage.src) {
+        showError('No image to upscale');
+        return;
+    }
+
+    const data = await upscaleImageAPI(DOM.resultImage.src, true);
+
+    const resultImage = DOM.resultImage;
+    resultImage.src = data.image;
+    resultImage.onload = () => {
+        resultImage.style.display = 'block';
+        DOM.progressFill.style.width = '100%';
+    };
+
+    // Ratio and scale carry over from the generation this image came from, so
+    // selecting the entry and regenerating reproduces the source, not the upscale.
+    addToHistory(data.image, DOM.promptText.value, {
+        seed: state.currentSeed,
+        preset: state.currentPreset,
+        width: data.width,
+        height: data.height,
+    });
+
+    showSuccess(`Upscaled to ${data.width}x${data.height} and saved to gallery`);
 }
 
 // Processing flow
@@ -488,6 +515,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         upscale: async () => {
             await generateImage(true, true, state.currentScale);
         },
+        aiUpscale: upscaleWithAI,
         saveToGallery,
     };
 

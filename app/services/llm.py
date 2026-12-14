@@ -1,5 +1,6 @@
 """LLM service for image analysis."""
 
+import io
 import json
 
 import httpx
@@ -8,9 +9,12 @@ from PIL import Image
 
 from app.config import (
     DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_UPSCALE_MODEL,
     GENERATE_IMAGE_TOOL,
     IMAGE_GEN_TIMEOUT_SECONDS,
     LLM_TIMEOUT_SECONDS,
+    UPSCALE_PROMPT,
+    UPSCALE_TIMEOUT_SECONDS,
     get_providers,
 )
 from app.utils.image import encode_image_to_base64, resize_image_for_llm
@@ -26,11 +30,13 @@ class LLMService:
         apikey: str,
         model: str,
         system_prompt: str | None = None,
+        upscale_model: str | None = None,
     ) -> None:
         self.endpoint = endpoint
         self.apikey = apikey
         self.model = model
         self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
+        self.upscale_model = upscale_model or DEFAULT_UPSCALE_MODEL
 
     async def analyze_image(self, image: Image.Image, extraction_prompt: str) -> dict:
         """
@@ -133,11 +139,56 @@ class LLMService:
 
         return _extract_image_base64(response.json(), response.content)
 
+    async def upscale_image(
+        self, image: Image.Image, width: int, height: int, model: str | None = None
+    ) -> str:
+        """Upscale through the edit route, the only one taking an image and a chosen size."""
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+
+        payload = {
+            "model": model or self.upscale_model,
+            "prompt": UPSCALE_PROMPT,
+            "size": f"{width}x{height}",
+            "response_format": "b64_json",
+        }
+
+        headers = build_llm_headers(self.apikey, content_type=None)
+
+        async with httpx.AsyncClient(timeout=UPSCALE_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                f"{self.endpoint}/images/edits",
+                headers=headers,
+                data=payload,
+                files={"image": ("image.png", buffer.getvalue(), "image/png")},
+            )
+
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=500, detail=f"Image upscaling API error: {response.text}"
+            )
+
+        return _extract_image_base64(response.json(), response.content)
+
     async def list_models(self) -> list[str]:
         """
         Fetch available models from the LLM endpoint.
         Returns list of model names.
         """
+        return _extract_model_names(await self._fetch_model_entries())
+
+    async def list_edit_models(self) -> list[str]:
+        """Names of the models labelled edit, i.e. those that serve /images/edits."""
+        names = []
+        for entry in await self._fetch_model_entries():
+            if isinstance(entry, dict) and "edit" in (entry.get("labels") or []):
+                name = entry.get("id") or entry.get("name") or entry.get("model")
+                if name:
+                    names.append(name)
+        return sorted(names)
+
+    async def _fetch_model_entries(self) -> list:
+        """Fetch the raw model entries, falling back to the non-versioned endpoint."""
         headers = build_llm_headers(self.apikey)
 
         # Try common endpoints for listing models
@@ -149,33 +200,22 @@ class LLMService:
             response = await client.get(models_endpoint, headers=headers)
 
             if response.is_success:
-                data = response.json()
-                models = []
-                if isinstance(data, list):
-                    models = data
-                elif isinstance(data, dict):
-                    if "models" in data and isinstance(data["models"], list):
-                        models = data["models"]
-                    elif "data" in data and isinstance(data["data"], list):
-                        models = data["data"]
-                return _extract_model_names(models)
-            else:
-                # Try alternative endpoint format
-                alt_endpoint = self.endpoint.replace("/api/v1", "").rstrip("/") + "/models"
-                alt_response = await client.get(alt_endpoint, headers=headers)
+                return _model_entries(response.json())
 
-                if alt_response.is_success:
-                    data = alt_response.json()
-                    models = data.get("models") or data.get("data") or []
-                    return _extract_model_names(models)
-                else:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=(
-                            f"Failed to fetch models from LLM endpoint: "
-                            f"{alt_response.status_code} {alt_response.text}"
-                        ),
-                    )
+            # Try alternative endpoint format
+            alt_endpoint = self.endpoint.replace("/api/v1", "").rstrip("/") + "/models"
+            alt_response = await client.get(alt_endpoint, headers=headers)
+
+            if alt_response.is_success:
+                return _model_entries(alt_response.json())
+
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Failed to fetch models from LLM endpoint: "
+                    f"{alt_response.status_code} {alt_response.text}"
+                ),
+            )
 
 
 def _extract_image_base64(result: dict, raw_content: bytes) -> str:
@@ -202,6 +242,18 @@ def _extract_image_base64(result: dict, raw_content: bytes) -> str:
     raise HTTPException(status_code=500, detail="No image returned from generation endpoint")
 
 
+def _model_entries(data) -> list:
+    """Pull the model list out of the shapes the listing endpoints reply with."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ("models", "data"):
+            value = data.get(key)
+            if isinstance(value, list):
+                return value
+    return []
+
+
 def _extract_model_names(models: list) -> list[str]:
     """Extract model names from various API response formats."""
     model_list = []
@@ -223,4 +275,5 @@ def create_llm_service() -> LLMService:
         apikey=providers["llm_apikey"],
         model=providers["llm_model"],
         system_prompt=providers.get("system_prompt"),
+        upscale_model=providers.get("upscale_model") or DEFAULT_UPSCALE_MODEL,
     )

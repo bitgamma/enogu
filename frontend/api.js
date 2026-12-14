@@ -81,10 +81,17 @@ export async function generateImageAPI(prompt, preset, width, height, seed, upsc
     return apiCall('/api/generate', formData, {}, 'Generation');
 }
 
-/**
- * Load available profiles from backend.
- * @returns {Promise<Array>} List of profiles
- */
+// Takes no model or factor: the server resolves both from the configuration.
+export async function upscaleImageAPI(imageSrc, save = false) {
+    const imageBlob = await (await fetch(imageSrc)).blob();
+
+    const formData = new FormData();
+    formData.append('file', imageBlob, 'upscale-source.png');
+    formData.append('save', save);
+
+    return apiCall('/api/upscale', formData, {}, 'Upscale');
+}
+
 export async function loadProfiles() {
     const data = await fetchJson('/api/profiles');
     return data?.profiles || [];
@@ -127,6 +134,11 @@ export async function saveConfig(config) {
  */
 export async function refreshLLMModels() {
     const data = await fetchJson('/api/config/models');
+    return data.models || [];
+}
+
+export async function loadUpscaleModels() {
+    const data = await fetchJson('/api/config/upscale-models');
     return data.models || [];
 }
 
@@ -217,67 +229,10 @@ export async function loadPresetContent(presetName) {
     return fetchJson(`/api/preset-editor/preset/${encodeURIComponent(presetName)}`);
 }
 
-/**
- * Save a preset.
- * @param {Object} payload - Preset data
- * @returns {Promise<Response>} Fetch response
- */
-export async function savePreset(payload) {
-    return fetch('/api/preset-editor/preset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    });
-}
-
-/**
- * Duplicate a preset.
- * @param {string} sourceName - Source preset name
- * @param {string} newName - New preset name
- * @returns {Promise<Response>} Fetch response
- */
-export async function duplicatePreset(sourceName, newName) {
-    return fetch('/api/preset-editor/preset/duplicate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source_name: sourceName, new_name: newName })
-    });
-}
-
-/**
- * Rename a preset.
- * @param {string} oldName - Old preset name
- * @param {string} newName - New preset name
- * @returns {Promise<Response>} Fetch response
- */
-export async function renamePreset(oldName, newName) {
-    return fetch('/api/preset-editor/preset/rename', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ old_name: oldName, new_name: newName })
-    });
-}
-
-/**
- * Delete a preset.
- * @param {string} name - Preset name
- * @returns {Promise<Response>} Fetch response
- */
-export async function deletePreset(name) {
-    return fetch(`/api/preset-editor/preset/${encodeURIComponent(name)}`, { method: 'DELETE' });
-}
-
-/**
- * Download a specific preset.
- * @param {string} presetName - Preset name
- */
 export function downloadPreset(presetName) {
     window.location.href = `/api/preset-editor/download/${encodeURIComponent(presetName)}`;
 }
 
-/**
- * Download all presets.
- */
 export function downloadAllPresets() {
     window.location.href = '/api/preset-editor/download-all';
 }
