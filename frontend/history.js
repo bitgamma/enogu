@@ -45,7 +45,7 @@ export function addToHistory(imageSrc, promptUsed, options = {}) {
 }
 
 /**
- * Update the image source of a history item (after ComfyUI responds).
+ * Update the image source of a history item.
  * @param {number} index - Index in history array
  * @param {string} imageSrc - Base64 image data
  */

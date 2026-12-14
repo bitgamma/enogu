@@ -6,7 +6,6 @@ import { refreshPresetsAndUI, setCurrentPreset } from './refresh.js';
 import { executeOperation } from './editor.js';
 import { showError } from './ui.js';
 
-// Preset operation configurations
 const PRESET_OPERATIONS = {
     save: {
         endpoint: '/api/preset-editor/preset',
@@ -70,9 +69,7 @@ const PRESET_OPERATIONS = {
     },
 };
 
-/**
- * Populate editor preset list from already-loaded data.
- */
+// Draws from state.availablePresets; fetches nothing.
 export function populateEditorPresetList() {
     const presetList = DOM.presetList;
     presetList.innerHTML = '';
@@ -100,10 +97,7 @@ export function populateEditorPresetList() {
     }
 }
 
-/**
- * Sync editor sidebar selection to match state.currentPreset.
- * Only updates UI, does not load content.
- */
+// Moves the sidebar highlight only; content loading is a separate step.
 export function syncPresetEditorSidebar() {
     const presetName = state.currentPreset;
     document.querySelectorAll('.preset-item').forEach(item => {
@@ -129,9 +123,6 @@ export function syncPresetEditorSidebar() {
     }
 }
 
-/**
- * Load preset content into the editor.
- */
 export async function loadPresetContentIntoEditor(presetName) {
     if (!presetName) return;
 

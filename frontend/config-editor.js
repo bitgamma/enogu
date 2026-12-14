@@ -1,12 +1,28 @@
 // Configuration editor logic
 
 import { DOM, state } from './state.js';
-import { loadConfig, saveConfig, refreshLLMModels as fetchModels } from './api.js';
+import { loadConfig, saveConfig, refreshLLMModels as fetchModels, loadUpscaleModels } from './api.js';
 import { showSuccess, showError, populateSelect } from './ui.js';
 
-/**
- * Load configuration for the config editor view.
- */
+// Fill the upscale model select with the endpoint's edit-capable models, keeping a saved choice the endpoint no longer offers.
+async function loadUpscaleModelOptions(savedModel) {
+    const select = DOM.upscaleModel;
+    select.innerHTML = '';
+
+    try {
+        (await loadUpscaleModels()).forEach((name) => select.appendChild(new Option(name, name)));
+    } catch (err) {
+        console.error('Failed to load edit models:', err);
+    }
+
+    if (savedModel && !Array.from(select.options).some((option) => option.value === savedModel)) {
+        select.appendChild(new Option(savedModel, savedModel));
+    }
+    if (savedModel) {
+        select.value = savedModel;
+    }
+}
+
 export async function loadConfigView() {
     try {
         const providers = await loadConfig();
@@ -19,20 +35,29 @@ export async function loadConfigView() {
         if (providers.llm_model) {
             DOM.llmModel.value = providers.llm_model;
         }
+        await loadUpscaleModelOptions(providers.upscale_model);
+
+        const factorSelect = DOM.upscaleFactor;
+        const savedFactor = providers.upscale_factor ? String(providers.upscale_factor) : '';
+        if (savedFactor && !Array.from(factorSelect.options).some((option) => option.value === savedFactor)) {
+            factorSelect.appendChild(new Option(savedFactor, savedFactor));
+        }
+        if (savedFactor) {
+            factorSelect.value = savedFactor;
+        }
     } catch (err) {
         console.error('Failed to load config:', err);
         showError('Failed to load configuration. Please refresh the page.');
     }
 }
 
-/**
- * Save configuration from the config editor.
- */
 export async function saveConfigView() {
     const llmEndpoint = DOM.llmEndpoint.value.trim();
     const llmApiKey = DOM.llmApiKey.value.trim();
     const llmModel = DOM.llmModel.value;
     const llmSystemPrompt = DOM.llmSystemPrompt.value.trim();
+    const upscaleModel = DOM.upscaleModel.value;
+    const upscaleFactor = parseFloat(DOM.upscaleFactor.value);
     
     if (!llmEndpoint || !llmApiKey || !llmModel) {
         showError('All fields are required');
@@ -44,7 +69,9 @@ export async function saveConfigView() {
             llm_endpoint: llmEndpoint,
             llm_apikey: llmApiKey,
             llm_model: llmModel,
-            system_prompt: llmSystemPrompt
+            system_prompt: llmSystemPrompt,
+            upscale_model: upscaleModel,
+            upscale_factor: upscaleFactor
         }
     };
     
@@ -98,5 +125,4 @@ export async function refreshLLMModels() {
         DOM.refreshModelsBtn.textContent = 'Refresh Models';
     }
 }
-
 

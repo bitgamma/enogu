@@ -1,12 +1,21 @@
 """Image generation routes."""
 
+import base64
 import io
 import time
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from app.config import OUTPUT_DIR, PRESETS_DIR, PROFILES_DIR
-from app.models import AnalyzeResponse, GenerateResponse
+from app.config import (
+    DEFAULT_UPSCALE_FACTOR,
+    MAX_UPSCALE_FACTOR,
+    MIN_UPSCALE_FACTOR,
+    OUTPUT_DIR,
+    PRESETS_DIR,
+    PROFILES_DIR,
+    get_providers,
+)
+from app.models import AnalyzeResponse, GenerateResponse, UpscaleResponse
 from app.services.llm import create_llm_service
 from app.services.preset import get_preset
 from app.services.profile import get_profile
@@ -14,6 +23,29 @@ from app.utils import PresetManager, ProfileManager, handle_api_errors
 from app.utils.image import Image
 
 router = APIRouter(prefix="/api", tags=["generation"])
+
+
+def _save_output_image(image_base64: str, filename: str) -> None:
+    """Write base64 image data, data-URL prefix tolerated, into the output folder."""
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        image_bytes = base64.b64decode(image_base64)
+    except ValueError:
+        image_bytes = base64.b64decode(image_base64.split(",", 1)[-1])
+    (OUTPUT_DIR / filename).write_bytes(image_bytes)
+
+
+async def _read_image(file: UploadFile) -> tuple[bytes, Image.Image]:
+    """Read an upload and decode it for inspection; anything undecodable is rejected."""
+    data = await file.read()
+    try:
+        image = Image.open(io.BytesIO(data))
+        image.load()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from None
+    if image.width < 16 or image.height < 16:
+        raise HTTPException(status_code=400, detail="Uploaded image is too small to upscale")
+    return data, image
 
 
 @router.get("/profiles")
@@ -43,11 +75,10 @@ async def analyze_image(
     Uses the specified profile configuration.
     """
     profile_config = get_profile(profile)
-    image_data = await file.read()
-    image = Image.open(io.BytesIO(image_data)).convert("RGB")
+    _, image = await _read_image(file)
 
     llm_service = create_llm_service()
-    result = await llm_service.analyze_image(image, profile_config["extraction_prompt"])
+    result = await llm_service.analyze_image(image.convert("RGB"), profile_config["extraction_prompt"])
 
     if result.get("status") != "OK":
         error_reason = result.get("error_reason", result.get("prompt", "Could not analyze image"))
@@ -80,14 +111,6 @@ async def generate_image(
 
     preset_params = get_preset(preset)
 
-    # Determine save path if requested
-    save_path = None
-    if save:
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        timestamp = int(time.time() * 1000)
-        filename = f"{preset}-{timestamp}.png"
-        save_path = str(OUTPUT_DIR / filename)
-
     llm_service = create_llm_service()
     image_base64 = await llm_service.generate_image(
         prompt=prompt,
@@ -98,15 +121,51 @@ async def generate_image(
         preset_params=preset_params,
     )
 
-    if save_path is not None:
-        import base64 as _b64
-
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        try:
-            image_bytes = _b64.b64decode(image_base64)
-        except Exception:
-            image_bytes = _b64.b64decode(image_base64.split(",", 1)[-1])
-        with open(save_path, "wb") as f:
-            f.write(image_bytes)
+    if save:
+        timestamp = int(time.time() * 1000)
+        _save_output_image(image_base64, f"{preset}-{timestamp}.png")
 
     return GenerateResponse(image=f"data:image/png;base64,{image_base64}")
+
+
+@router.post("/upscale", response_model=UpscaleResponse)
+@handle_api_errors
+async def upscale_image(
+    file: UploadFile = File(...),
+    factor: float | None = Form(None),
+    model: str = Form(""),
+    save: bool = Form(False),
+) -> UpscaleResponse:
+    """Upscale an uploaded image with an edit model at the requested or configured factor."""
+    if factor is None:
+        factor = get_providers().get("upscale_factor") or DEFAULT_UPSCALE_FACTOR
+
+    if not MIN_UPSCALE_FACTOR <= factor <= MAX_UPSCALE_FACTOR:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Upscale factor must be between {MIN_UPSCALE_FACTOR:g} "
+                f"and {MAX_UPSCALE_FACTOR:g}"
+            ),
+        )
+
+    source_bytes, image = await _read_image(file)
+    width = round(image.width * factor)
+    height = round(image.height * factor)
+
+    llm_service = create_llm_service()
+    image_base64 = await llm_service.upscale_image(
+        source_bytes,
+        width,
+        height,
+        model=model,
+        content_type=image.get_format_mimetype() or "image/png",
+    )
+
+    if save:
+        timestamp = int(time.time() * 1000)
+        _save_output_image(image_base64, f"upscaled-{factor:g}x-{timestamp}.png")
+
+    return UpscaleResponse(
+        image=f"data:image/png;base64,{image_base64}", factor=factor, width=width, height=height
+    )

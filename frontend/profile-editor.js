@@ -6,7 +6,6 @@ import { refreshProfilesAndUI } from './refresh.js';
 import { executeOperation } from './editor.js';
 import { showError } from './ui.js';
 
-// Profile operation configurations
 const PROFILE_OPERATIONS = {
     save: {
         endpoint: '/api/profile-editor/profile',
@@ -71,9 +70,7 @@ const PROFILE_OPERATIONS = {
     },
 };
 
-/**
- * Populate editor profile list from already-loaded data.
- */
+// Draws from state.availableProfiles; fetches nothing.
 export function populateEditorProfileList() {
     const profileList = DOM.profileList;
     profileList.innerHTML = '';
@@ -101,10 +98,7 @@ export function populateEditorProfileList() {
     }
 }
 
-/**
- * Sync editor sidebar selection to match state.currentProfile.
- * Only updates UI, does not load content.
- */
+// Moves the sidebar highlight only; content loading is a separate step.
 export function syncEditorSidebar() {
     const profileName = state.currentProfile;
     document.querySelectorAll('.profile-item').forEach(item => {

@@ -20,6 +20,7 @@ export const DOM = {
     regenerate15Btn: document.getElementById('regenerate15Btn'),
     regenerate2Btn: document.getElementById('regenerate2Btn'),
     upscaleBtn: document.getElementById('upscaleBtn'),
+    aiUpscaleBtn: document.getElementById('aiUpscaleBtn'),
     promptText: document.getElementById('promptText'),
     resolutionSelect: document.getElementById('resolutionSelect'),
     resolutionInfo: document.getElementById('resolutionInfo'),
@@ -47,7 +48,6 @@ export const DOM = {
     profileEditorContainer: document.getElementById('profileEditorContainer'),
     profileList: document.getElementById('profileList'),
     editorProfileName: document.getElementById('editorProfileName'),
-    editorTabs: document.getElementById('editorTabs'),
     editorContent: document.getElementById('editorContent'),
     editorPlaceholder: document.getElementById('editorPlaceholder'),
     extractionPromptEditor: document.getElementById('extractionPromptEditor'),
@@ -77,6 +77,8 @@ export const DOM = {
     llmModel: document.getElementById('llmModel'),
     refreshModelsBtn: document.getElementById('refreshModelsBtn'),
     llmSystemPrompt: document.getElementById('llmSystemPrompt'),
+    upscaleModel: document.getElementById('upscaleModel'),
+    upscaleFactor: document.getElementById('upscaleFactor'),
     saveConfigBtn: document.getElementById('saveConfigBtn'),
 
     // Navigation
@@ -165,5 +167,6 @@ export const ACTION_BUTTONS = [
     { key: 'regenerate15', btn: DOM.regenerate15Btn, loading: 'Generating image (1.5x)...', complete: 'Generation complete', progress: '75%', error: 'Generation' },
     { key: 'regenerate2', btn: DOM.regenerate2Btn, loading: 'Generating image (2x)...', complete: 'Generation complete', progress: '75%', error: 'Generation' },
     { key: 'upscale', btn: DOM.upscaleBtn, loading: 'Upscaling image...', complete: 'Upscaling complete', progress: '75%', error: 'Upscaling' },
+    { key: 'aiUpscale', btn: DOM.aiUpscaleBtn, loading: 'Upscaling image with the edit model...', complete: 'Upscaling complete', progress: '75%', error: 'Upscaling' },
     { key: 'saveToGallery', btn: DOM.saveToGalleryBtn, loading: 'Saving to gallery...', complete: 'Saved to gallery', progress: '75%', error: 'Save to gallery' },
 ];

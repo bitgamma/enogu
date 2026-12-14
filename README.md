@@ -12,7 +12,8 @@ A web application that processes uploaded images through an LLM for analysis and
 - Separate **profile** (LLM extraction prompt) and **preset** (generation parameters) management
 - Aspect ratio selection (1:1, 3:4, 4:3, 9:16, 16:9, 9:20, 20:9 in portrait/landscape)
 - **Resolution targeting**: each preset defines a target resolution in megapixels (1 MP = 1024x1024 pixels); the concrete size for the selected ratio is computed by the UI
-- Boolean upscaling support (2x latent upscale, on/off)
+- Boolean upscaling support (2x latent upscale, on/off), kept as **Upscale and save**
+- **AI Upscale and save**: the displayed image upscaled by an edit model at the configured factor
 - Image history (last 10 generated images)
 - Re-analyze and regenerate capabilities
 - **Gallery** for saving and browsing generated images
@@ -55,12 +56,14 @@ Create a `config.json` file in the project root (use `config.template.json` as a
         "llm_endpoint": "http://localhost:8000/api/v1",
         "llm_apikey": "your-api-key",
         "llm_model": "user.Qwen3.5-35B-A3B-NoThinking",
-        "system_prompt": ""
+        "system_prompt": "",
+        "upscale_model": "Qwen-Image-2.1-Turbo-INT8",
+        "upscale_factor": 1.5
     }
 }
 ```
 
-Missing keys fall back to defaults, and writes are atomic.
+Missing keys fall back to defaults, and writes are atomic. `upscale_model` and `upscale_factor` are the Settings screen's upscaling choices: the edit model AI Upscale runs, and the factor it applies.
 
 ### Profile Configuration
 
@@ -137,6 +140,8 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
 | GET | `/api/presets` | Lists all available presets (with their target resolution) |
 | POST | `/api/analyze` | Analyzes an uploaded image and returns a generation prompt |
 | POST | `/api/generate` | Generates an image from a prompt using the OpenAI-compatible endpoint |
+| POST | `/api/upscale` | Upscales an uploaded image with an edit model at a size derived from the upscale factor |
+| GET | `/api/config/upscale-models` | Lists the edit-capable models the endpoint offers, for the Settings picker |
 | GET | `/api/gallery` | Lists saved generated images |
 | GET | `/api/gallery/{filename}` | Downloads a saved image |
 | DELETE | `/api/gallery` | Deletes all saved images |
@@ -169,6 +174,12 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
   - `upscale`: bool (default: false) - Enable 2x latent upscaling
   - `save`: bool (default: false) - Save to the gallery
   - Returns: `{"success": true, "image": "data:image/png;base64,..."}` or error
+- `POST /api/upscale`
+  - `file`: UploadFile - The image to upscale
+  - `factor`: float (optional) - Multiplier applied to the uploaded width and height; omitted means the configured `upscale_factor`
+  - `model`: str (default: empty) - Edit model to use; empty selects the configured `upscale_model`
+  - `save`: bool (default: false) - Save the result to the gallery
+  - Returns: `{"success": true, "image": "data:image/png;base64,...", "factor": 2.0, "width": 1536, "height": 2048}` or error
 
 ## Frontend Features
 
@@ -177,7 +188,8 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
 - **Mobile Camera**: Direct camera capture on mobile devices
 - **Aspect Ratio Selection**: Choose from predefined ratios (1:1, 3:4, 4:3, 9:16, 16:9, 9:20, 20:9)
 - **Resolution Read-out**: Shows the target resolution of the selected preset and the exact size (and megapixels) the next generation will use
-- **Upscaling**: Optional boolean 2x upscaling (on/off)
+- **Upscaling**: Two buttons — **Upscale and save** regenerates at the same seed with the 2x latent pass; **AI Upscale and save** runs the configured edit model on the displayed image
+- **AI Upscale model and factor**: chosen in Settings, persisted in `config.json`
 - **Image History**: View last 10 generated images
 - **Re-analyze**: Re-run LLM analysis on the same image
 - **Regenerate**: Generate a new image with the same prompt
