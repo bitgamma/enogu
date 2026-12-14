@@ -181,10 +181,6 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
   - `save`: bool (default: false) - Save the result to the gallery
   - Returns: `{"success": true, "image": "data:image/png;base64,...", "factor": 2.0, "width": 1536, "height": 2048}` or error
 
-  Upscaling runs through the endpoint's image **edit** route rather than the upscaler route, because only the edit route lets us set the output size. Preset parameters are not forwarded: they describe a diffusion generation, not an edit.
-
-  The endpoint copies the uploaded image's text chunks (`parameters`, `generation_data`) onto the image it returns, next to its own `edit_data`, so the original prompt survives in the saved file and in the download. This is why the upload is forwarded byte for byte: re-encoding it here would strip that metadata.
-
 ## Frontend Features
 
 - **Generate View**: Select a profile + preset, upload an image, and run the analyze → generate flow
