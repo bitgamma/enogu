@@ -1,9 +1,16 @@
 """Tests for image utilities."""
 
-from PIL import Image
+import io
+
+from PIL import Image, PngImagePlugin
 
 from app.config import MAX_LLM_IMAGE_PIXELS
-from app.utils import encode_image_to_base64, resize_image_for_llm
+from app.utils import (
+    add_png_text_chunks,
+    encode_image_to_base64,
+    png_text_chunks,
+    resize_image_for_llm,
+)
 
 
 class TestResizeImageForLLM:
@@ -53,3 +60,84 @@ class TestEncodeImageToBase64:
         result = encode_image_to_base64(img)
         # Should not raise - validates it's proper base64
         base64.b64decode(result)
+
+
+def png_with(chunks: dict[str, str] | None = None) -> bytes:
+    buffer = io.BytesIO()
+    pnginfo = PngImagePlugin.PngInfo()
+    for keyword, value in (chunks or {}).items():
+        pnginfo.add_text(keyword, value)
+    Image.new("RGB", (8, 8), color="teal").save(buffer, format="PNG", pnginfo=pnginfo)
+    return buffer.getvalue()
+
+
+class TestPngTextChunks:
+    def test_pillow_written_text_is_read_back(self) -> None:
+        assert png_text_chunks(png_with({"parameters": "a cat", "seed": "42"})) == {
+            "parameters": "a cat",
+            "seed": "42",
+        }
+
+    def test_compressed_itxt_is_decompressed(self) -> None:
+        buffer = io.BytesIO()
+        pnginfo = PngImagePlugin.PngInfo()
+        pnginfo.add_itxt("parameters", "a very long prompt " * 40, zip=True)
+        Image.new("RGB", (8, 8)).save(buffer, format="PNG", pnginfo=pnginfo)
+
+        assert png_text_chunks(buffer.getvalue())["parameters"] == "a very long prompt " * 40
+
+    def test_bytes_that_are_not_a_png_have_no_text(self) -> None:
+        assert png_text_chunks(b"GIF89a-not-a-png") == {}
+
+
+class TestAddPngTextChunks:
+    def test_pixels_are_untouched(self) -> None:
+        source = png_with()
+
+        result = add_png_text_chunks(source, {"parameters": "a cat"})
+
+        assert Image.open(io.BytesIO(result)).tobytes() == Image.open(io.BytesIO(source)).tobytes()
+
+    def test_text_lands_before_the_image_data_where_readers_look(self) -> None:
+        result = add_png_text_chunks(png_with(), {"parameters": "a cat"})
+
+        # Pillow parses text while opening only if it precedes IDAT; no load() call here.
+        assert Image.open(io.BytesIO(result)).info["parameters"] == "a cat"
+
+    def test_existing_keywords_are_not_overwritten(self) -> None:
+        result = add_png_text_chunks(png_with({"parameters": "original"}), {"parameters": "impostor"})
+
+        assert png_text_chunks(result) == {"parameters": "original"}
+
+    def test_compressed_itxt_also_blocks_its_keyword(self) -> None:
+        buffer = io.BytesIO()
+        pnginfo = PngImagePlugin.PngInfo()
+        pnginfo.add_itxt("parameters", "original " * 40, zip=True)
+        Image.new("RGB", (8, 8)).save(buffer, format="PNG", pnginfo=pnginfo)
+
+        assert add_png_text_chunks(buffer.getvalue(), {"parameters": "impostor"}) == buffer.getvalue()
+
+    def test_latin1_text_is_written_as_text(self) -> None:
+        result = add_png_text_chunks(png_with(), {"parameters": "café"})
+
+        assert png_text_chunks(result)["parameters"] == "café"
+        assert b"tEXt" in result
+
+    def test_other_scripts_survive_as_itxt(self) -> None:
+        result = add_png_text_chunks(png_with(), {"parameters": "猫、日本語、🎨"})
+
+        assert png_text_chunks(result)["parameters"] == "猫、日本語、🎨"
+        assert Image.open(io.BytesIO(result)).info["parameters"] == "猫、日本語、🎨"
+
+    def test_non_png_bytes_are_returned_unchanged(self) -> None:
+        assert add_png_text_chunks(b"RIFF....WEBPVP8 ", {"parameters": "a cat"}) == b"RIFF....WEBPVP8 "
+
+    def test_truncated_png_is_returned_unchanged(self) -> None:
+        truncated = png_with({"parameters": "a cat"})[:60]
+
+        assert add_png_text_chunks(truncated, {"seed": "1"}) == truncated
+
+    def test_nothing_is_added_when_everything_already_exists(self) -> None:
+        source = png_with({"parameters": "original"})
+
+        assert add_png_text_chunks(source, {"parameters": "impostor"}) == source

@@ -230,8 +230,7 @@ async function upscaleWithAI() {
         DOM.progressFill.style.width = '100%';
     };
 
-    // Ratio and scale carry over from the generation this image came from, so
-    // selecting the entry and regenerating reproduces the source, not the upscale.
+    // Ratio and scale carry over from the source generation, so regenerating this entry does not reproduce the upscale.
     addToHistory(data.image, DOM.promptText.value, {
         seed: state.currentSeed,
         preset: state.currentPreset,

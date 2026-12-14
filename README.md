@@ -58,7 +58,7 @@ Create a `config.json` file in the project root (use `config.template.json` as a
         "llm_model": "user.Qwen3.5-35B-A3B-NoThinking",
         "system_prompt": "",
         "upscale_model": "Qwen-Image-2.1-Turbo-INT8",
-        "upscale_factor": 2.0
+        "upscale_factor": 1.5
     }
 }
 ```
@@ -183,6 +183,8 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
 
   Upscaling runs through the endpoint's image **edit** route rather than the upscaler route, because only the edit route lets us set the output size. Preset parameters are not forwarded: they describe a diffusion generation, not an edit.
 
+  The edit route labels the result with only its own `edit_data`, so the app re-attaches the uploaded image's text chunks (`parameters`, `generation_data`) and adds `upscale_data` with the factor, model and source size: the prompt of the original image survives in the saved file and in the download.
+
 ## Frontend Features
 
 - **Generate View**: Select a profile + preset, upload an image, and run the analyze → generate flow
@@ -190,7 +192,7 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
 - **Mobile Camera**: Direct camera capture on mobile devices
 - **Aspect Ratio Selection**: Choose from predefined ratios (1:1, 3:4, 4:3, 9:16, 16:9, 9:20, 20:9)
 - **Resolution Read-out**: Shows the target resolution of the selected preset and the exact size (and megapixels) the next generation will use
-- **Upscaling**: Two buttons — **Upscale and save** regenerates at the same seed with the 2x latent pass; **AI Upscale and save** runs the configured edit model on the displayed image
+- **Upscaling**: Two buttons — **Upscale and save** regenerates at the same seed with the 2x latent pass; **AI Upscale and save** runs the configured edit model on the displayed image and keeps the original prompt in the file's metadata
 - **AI Upscale model and factor**: chosen in Settings, persisted in `config.json`
 - **Image History**: View last 10 generated images
 - **Re-analyze**: Re-run LLM analysis on the same image
