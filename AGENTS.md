@@ -29,7 +29,7 @@ imagegen/
 │   └── utils/          # Shared utilities
 │       ├── __init__.py
 │       ├── files.py        # FileSetManager base + ProfileManager/PresetManager
-│       ├── image.py        # Image processing (resize, encode, PNG text metadata)
+│       ├── image.py        # Image processing (resize, encode)
 │       ├── validation.py   # Validation, decorators
 ├── config.json         # Global configuration (created from template)
 ├── config.template.json # Configuration template file

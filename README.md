@@ -183,8 +183,6 @@ The server will start on `http://localhost:8380` (or the port specified in `conf
 
   Upscaling runs through the endpoint's image **edit** route rather than the upscaler route, because only the edit route lets us set the output size. Preset parameters are not forwarded: they describe a diffusion generation, not an edit.
 
-  The edit route labels the result with only its own `edit_data`, so the app re-attaches the uploaded image's text chunks (`parameters`, `generation_data`) and adds `upscale_data` with the factor, model and source size: the prompt of the original image survives in the saved file and in the download.
-
 ## Frontend Features
 
 - **Generate View**: Select a profile + preset, upload an image, and run the analyze → generate flow
