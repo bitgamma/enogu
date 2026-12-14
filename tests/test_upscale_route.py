@@ -2,36 +2,38 @@
 
 import base64
 import io
-import json
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image, PngImagePlugin
+from PIL import Image
 
 import app.routes.config as config_routes
 import app.routes.generation as generation_routes
 from app.config import DEFAULT_UPSCALE_MODEL
 from app.main import app
 
-SOURCE_PARAMETERS = "a portrait of a cat, 35mm"
-SOURCE_CHUNKS = {
-    "parameters": SOURCE_PARAMETERS,
-    "generation_data": json.dumps({"model": "krea2", "seed": 42, "prompt": SOURCE_PARAMETERS}),
-}
-EDIT_CHUNKS = {"edit_data": json.dumps({"model": "qwen_image21", "seed": 7})}
-
 
 class StubService:
-    """Stand-in for LLMService recording upscale calls and returning a PNG labelled with its own edit_data."""
+    """Stand-in for LLMService recording upscale calls and returning a real PNG."""
 
     upscale_model = DEFAULT_UPSCALE_MODEL
 
     def __init__(self):
         self.calls = []
 
-    async def upscale_image(self, image, width, height, model=None):
-        self.calls.append({"size": image.size, "target": (width, height), "model": model})
-        return base64.b64encode(png_bytes(width, height, EDIT_CHUNKS)).decode("utf-8")
+    async def upscale_image(self, image_bytes, width, height, model=None, content_type="image/png"):
+        self.calls.append(
+            {
+                "bytes": image_bytes,
+                "size": Image.open(io.BytesIO(image_bytes)).size,
+                "target": (width, height),
+                "model": model,
+                "content_type": content_type,
+            }
+        )
+        buffer = io.BytesIO()
+        Image.new("RGB", (width, height)).save(buffer, format="PNG")
+        return base64.b64encode(buffer.getvalue()).decode("utf-8")
 
     async def list_edit_models(self):
         return ["edit-model"]
@@ -56,22 +58,14 @@ def client():
     return TestClient(app)
 
 
-def png_bytes(width: int = 64, height: int = 48, chunks: dict[str, str] | None = None) -> bytes:
+def png_bytes(width: int = 64, height: int = 48) -> bytes:
     buffer = io.BytesIO()
-    pnginfo = PngImagePlugin.PngInfo()
-    for keyword, value in (chunks or {}).items():
-        pnginfo.add_text(keyword, value)
-    Image.new("RGB", (width, height)).save(buffer, format="PNG", pnginfo=pnginfo)
+    Image.new("RGB", (width, height)).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
-def png_upload(width: int = 64, height: int = 48, chunks: dict[str, str] | None = None) -> dict:
-    return {"file": ("image.png", png_bytes(width, height, chunks), "image/png")}
-
-
-def image_info(data_url: str) -> dict:
-    """Text metadata as Pillow sees it right after open(), the way metadata readers do it."""
-    return Image.open(io.BytesIO(base64.b64decode(data_url.split(",", 1)[1]))).info
+def png_upload(width: int = 64, height: int = 48) -> dict:
+    return {"file": ("image.png", png_bytes(width, height), "image/png")}
 
 
 class TestUpscaleRoute:
@@ -83,7 +77,23 @@ class TestUpscaleRoute:
         assert (body["factor"], body["width"], body["height"]) == (2.0, 128, 96)
         payload = base64.b64decode(body["image"].split(",", 1)[1])
         assert Image.open(io.BytesIO(payload)).size == (128, 96)
-        assert stub_service.calls == [{"size": (64, 48), "target": (128, 96), "model": ""}]
+        assert stub_service.calls[0]["size"] == (64, 48)
+        assert stub_service.calls[0]["target"] == (128, 96)
+
+    def test_upscale_forwards_the_uploaded_bytes_unchanged(self, client, stub_service) -> None:
+        # The endpoint carries the image's own text metadata through, so anything
+        # we re-encode here is metadata the saved file loses.
+        source = png_bytes()
+
+        response = client.post(
+            "/api/upscale",
+            files={"file": ("image.png", source, "image/png")},
+            data={"factor": "2"},
+        )
+
+        assert response.status_code == 200
+        assert stub_service.calls[0]["bytes"] == source
+        assert stub_service.calls[0]["content_type"] == "image/png"
 
     def test_upscale_uses_configured_factor_when_omitted(self, client, stub_service, monkeypatch) -> None:
         monkeypatch.setattr(generation_routes, "get_providers", lambda: {"upscale_factor": 3.0})
@@ -132,65 +142,6 @@ class TestUpscaleRoute:
 
         assert response.status_code == 400
         assert stub_service.calls == []
-
-
-class TestUpscaleMetadata:
-    def test_upscaled_image_keeps_the_prompt_of_the_image_it_came_from(self, client) -> None:
-        response = client.post("/api/upscale", files=png_upload(chunks=SOURCE_CHUNKS), data={"factor": "2"})
-
-        info = image_info(response.json()["image"])
-        assert info["parameters"] == SOURCE_PARAMETERS
-        assert json.loads(info["generation_data"])["seed"] == 42
-
-    def test_upscale_records_what_it_did(self, client) -> None:
-        response = client.post("/api/upscale", files=png_upload(chunks=SOURCE_CHUNKS), data={"factor": "2"})
-
-        assert json.loads(image_info(response.json()["image"])["upscale_data"]) == {
-            "factor": 2.0,
-            "model": DEFAULT_UPSCALE_MODEL,
-            "source_width": 64,
-            "source_height": 48,
-        }
-
-    def test_upscale_names_the_selected_model(self, client) -> None:
-        response = client.post(
-            "/api/upscale", files=png_upload(), data={"factor": "2", "model": "Some-Edit"}
-        )
-
-        assert json.loads(image_info(response.json()["image"])["upscale_data"])["model"] == "Some-Edit"
-
-    def test_saved_upscale_carries_the_metadata(self, client, output_dir) -> None:
-        client.post("/api/upscale", files=png_upload(chunks=SOURCE_CHUNKS), data={"factor": "2", "save": "true"})
-
-        saved = next(iter(output_dir.iterdir()))
-        info = Image.open(saved).info
-        assert info["parameters"] == SOURCE_PARAMETERS
-        assert "upscale_data" in info
-
-    def test_the_edit_route_labels_its_own_pass_and_wins(self, client) -> None:
-        stale = {**SOURCE_CHUNKS, "edit_data": json.dumps({"model": "from-1998"})}
-        response = client.post("/api/upscale", files=png_upload(chunks=stale), data={"factor": "2"})
-
-        info = image_info(response.json()["image"])
-        assert json.loads(info["edit_data"])["model"] == "qwen_image21"
-        assert info["parameters"] == SOURCE_PARAMETERS
-
-    def test_upscaling_an_image_without_metadata_still_reports_the_upscale(self, client) -> None:
-        response = client.post("/api/upscale", files=png_upload(), data={"factor": "2"})
-
-        info = image_info(response.json()["image"])
-        assert "upscale_data" in info
-        assert "parameters" not in info
-
-    def test_upscaling_an_upscale_keeps_the_original_prompt(self, client) -> None:
-        first = client.post("/api/upscale", files=png_upload(chunks=SOURCE_CHUNKS), data={"factor": "2"}).json()
-        second_upload = {"file": ("image.png", base64.b64decode(first["image"].split(",", 1)[1]), "image/png")}
-
-        response = client.post("/api/upscale", files=second_upload, data={"factor": "2"})
-
-        info = image_info(response.json()["image"])
-        assert info["parameters"] == SOURCE_PARAMETERS
-        assert json.loads(info["upscale_data"])["source_width"] == 128
 
 
 class TestUpscaleModelsRoute:

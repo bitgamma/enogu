@@ -2,7 +2,6 @@
 
 import base64
 import io
-import json
 import time
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -20,13 +19,7 @@ from app.models import AnalyzeResponse, GenerateResponse, UpscaleResponse
 from app.services.llm import create_llm_service
 from app.services.preset import get_preset
 from app.services.profile import get_profile
-from app.utils import (
-    PresetManager,
-    ProfileManager,
-    add_png_text_chunks,
-    handle_api_errors,
-    png_text_chunks,
-)
+from app.utils import PresetManager, ProfileManager, handle_api_errors
 from app.utils.image import Image
 
 router = APIRouter(prefix="/api", tags=["generation"])
@@ -43,33 +36,16 @@ def _save_output_image(image_base64: str, filename: str) -> None:
 
 
 async def _read_image(file: UploadFile) -> tuple[bytes, Image.Image]:
-    """Decode an upload as RGB and keep its bytes; anything undecodable is rejected."""
+    """Read an upload and decode it for inspection; anything undecodable is rejected."""
     data = await file.read()
     try:
-        image = Image.open(io.BytesIO(data)).convert("RGB")
+        image = Image.open(io.BytesIO(data))
+        image.load()
     except Exception:
         raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from None
     if image.width < 16 or image.height < 16:
         raise HTTPException(status_code=400, detail="Uploaded image is too small to upscale")
     return data, image
-
-
-def _carry_provenance(
-    image_base64: str, source_bytes: bytes, *, factor: float, model: str, source_size: tuple[int, int]
-) -> str:
-    """Re-attach the prompt and settings of the image being upscaled; the edit route describes only its own pass."""
-    chunks = png_text_chunks(source_bytes) | {
-        "upscale_data": json.dumps(
-            {
-                "factor": factor,
-                "model": model,
-                "source_width": source_size[0],
-                "source_height": source_size[1],
-            }
-        )
-    }
-    encoded = add_png_text_chunks(base64.b64decode(image_base64), chunks)
-    return base64.b64encode(encoded).decode("utf-8")
 
 
 @router.get("/profiles")
@@ -102,7 +78,7 @@ async def analyze_image(
     _, image = await _read_image(file)
 
     llm_service = create_llm_service()
-    result = await llm_service.analyze_image(image, profile_config["extraction_prompt"])
+    result = await llm_service.analyze_image(image.convert("RGB"), profile_config["extraction_prompt"])
 
     if result.get("status") != "OK":
         error_reason = result.get("error_reason", result.get("prompt", "Could not analyze image"))
@@ -178,13 +154,12 @@ async def upscale_image(
     height = round(image.height * factor)
 
     llm_service = create_llm_service()
-    image_base64 = await llm_service.upscale_image(image, width, height, model=model)
-    image_base64 = _carry_provenance(
-        image_base64,
+    image_base64 = await llm_service.upscale_image(
         source_bytes,
-        factor=factor,
-        model=model or llm_service.upscale_model,
-        source_size=image.size,
+        width,
+        height,
+        model=model,
+        content_type=image.get_format_mimetype() or "image/png",
     )
 
     if save:

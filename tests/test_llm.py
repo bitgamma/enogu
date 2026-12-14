@@ -7,7 +7,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from fastapi import HTTPException
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from app.services.llm import LLMService
 
@@ -50,6 +50,15 @@ def _run(coro):
 
 def _tiny_image(size=(4, 4)) -> Image.Image:
     return Image.new("RGB", size, color=(10, 20, 30))
+
+
+def _tiny_png(size=(4, 4), chunks=None) -> bytes:
+    buffer = io.BytesIO()
+    pnginfo = PngImagePlugin.PngInfo()
+    for keyword, value in (chunks or {}).items():
+        pnginfo.add_text(keyword, value)
+    Image.new("RGB", size, color=(10, 20, 30)).save(buffer, format="PNG", pnginfo=pnginfo)
+    return buffer.getvalue()
 
 
 def _chat_with_tool_call(status="OK", prompt="a cat", error_reason=None):
@@ -200,9 +209,10 @@ class TestLLMService:
     def test_upscale_image_posts_edit_request(self) -> None:
         fake = RecordingClient({"data": [{"b64_json": "upscaled"}]})
         service = LLMService("http://llm/api/v1", "apikey", "model", upscale_model="Edit-Model")
+        source = _tiny_png((192, 256), {"parameters": "a cat", "generation_data": '{"seed": 42}'})
         with patch("app.services.llm.httpx.AsyncClient") as aclient_cls:
             aclient_cls.return_value = FakeAClient(fake)
-            result = _run(service.upscale_image(_tiny_image((192, 256)), 384, 512))
+            result = _run(service.upscale_image(source, 384, 512))
 
         assert result == "upscaled"
         assert fake.request["url"] == "http://llm/api/v1/images/edits"
@@ -210,9 +220,19 @@ class TestLLMService:
         assert fake.request["data"]["size"] == "384x512"
         assert fake.request["data"]["response_format"] == "b64_json"
 
+        # Re-encoding instead of forwarding would strip the metadata TheNoise carries through.
         filename, payload, content_type = fake.request["files"]["image"]
         assert (filename, content_type) == ("image.png", "image/png")
-        assert Image.open(io.BytesIO(payload)).size == (192, 256)
+        assert payload == source
+
+    def test_upscale_reports_the_uploaded_format(self) -> None:
+        fake = RecordingClient({"data": [{"b64_json": "upscaled"}]})
+        service = LLMService("http://llm/api/v1", "apikey", "model")
+        with patch("app.services.llm.httpx.AsyncClient") as aclient_cls:
+            aclient_cls.return_value = FakeAClient(fake)
+            _run(service.upscale_image(_tiny_png(), 8, 8, content_type="image/jpeg"))
+
+        assert fake.request["files"]["image"][2] == "image/jpeg"
 
     def test_upscale_image_leaves_content_type_unset_for_multipart(self) -> None:
         """A hand-written Content-Type would hide the boundary httpx generates."""
@@ -220,7 +240,7 @@ class TestLLMService:
         service = LLMService("http://llm/api/v1", "apikey", "model")
         with patch("app.services.llm.httpx.AsyncClient") as aclient_cls:
             aclient_cls.return_value = FakeAClient(fake)
-            _run(service.upscale_image(_tiny_image(), 8, 8))
+            _run(service.upscale_image(_tiny_png(), 8, 8))
 
         assert "Content-Type" not in fake.request["headers"]
         assert fake.request["headers"]["Authorization"] == "Bearer apikey"
@@ -230,7 +250,7 @@ class TestLLMService:
         service = LLMService("http://llm/api/v1", "apikey", "model", upscale_model="Configured")
         with patch("app.services.llm.httpx.AsyncClient") as aclient_cls:
             aclient_cls.return_value = FakeAClient(fake)
-            _run(service.upscale_image(_tiny_image(), 8, 8, model="Chosen-One"))
+            _run(service.upscale_image(_tiny_png(), 8, 8, model="Chosen-One"))
 
         assert fake.request["data"]["model"] == "Chosen-One"
 
@@ -239,7 +259,7 @@ class TestLLMService:
         service = LLMService("http://llm/api/v1", "apikey", "model", upscale_model="Configured")
         with patch("app.services.llm.httpx.AsyncClient") as aclient_cls:
             aclient_cls.return_value = FakeAClient(fake)
-            _run(service.upscale_image(_tiny_image(), 8, 8, model=""))
+            _run(service.upscale_image(_tiny_png(), 8, 8, model=""))
 
         assert fake.request["data"]["model"] == "Configured"
 
@@ -252,7 +272,7 @@ class TestLLMService:
         with patch("app.services.llm.httpx.AsyncClient") as aclient_cls:
             aclient_cls.return_value = FakeAClient(ErrorClient())
             with pytest.raises(HTTPException) as exc_info:
-                _run(service.upscale_image(_tiny_image(), 8, 8))
+                _run(service.upscale_image(_tiny_png(), 8, 8))
         assert exc_info.value.status_code == 500
 
     def test_list_edit_models_keeps_only_edit_labelled(self) -> None:

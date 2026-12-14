@@ -127,7 +127,7 @@ Route modules handle HTTP requests and responses:
 #### Utils (`app/utils/`)
 
 - **`files.py`**: `FileSetManager` generic base + `ProfileManager`/`PresetManager` subclasses
-- **`image.py`**: `resize_image_for_llm()`, `encode_image_to_base64()`, `png_text_chunks()`, `add_png_text_chunks()`
+- **`image.py`**: `resize_image_for_llm()`, `encode_image_to_base64()`
 - **`validation.py`**: `validate_name()`, `validate_name_or_raise()`, `validate_filename_or_raise()`, `handle_api_errors()`, `build_llm_headers()`, `validate_json()`
 
 #### Models (`app/models.py`)
@@ -182,7 +182,7 @@ There are two upscalers, both saving to the gallery:
 
 The edit-model choices live in the provider configuration: `providers.upscale_model` (default `DEFAULT_UPSCALE_MODEL`) and `providers.upscale_factor` (default `DEFAULT_UPSCALE_FACTOR`), edited on the Settings screen. `/api/config/upscale-models` lists the `edit`-labelled models the endpoint offers so Settings can present them as a picker. `/api/upscale` may override either per request; when it does not, the configured values apply, and the response reports the applied `factor`, `width` and `height` because only the server resolved them. Factors are bounded by `MIN_UPSCALE_FACTOR`/`MAX_UPSCALE_FACTOR`; the backend snaps the requested size to its own pixel grid.
 
-**Metadata**: the endpoint labels each image it returns (`generation_data` + `parameters` for a generation, `edit_data` for an edit), and the edit reply describes only the edit - the prompt would be lost. `/api/upscale` therefore copies the uploaded image's text chunks onto the result, letting keywords the result already carries win, and adds `upscale_data` (factor, model, source size). Chunks are spliced into the PNG before the first `IDAT` - where readers that only call `Image.open()` look - instead of re-encoding the pixels.
+**Metadata**: the endpoint copies the text chunks of the image it is given (`parameters`, `generation_data`) onto the image it returns, next to its own `edit_data`. That only works if the upload still has them, so `/api/upscale` forwards the uploaded bytes as received - the PNG is decoded to read its dimensions, never re-encoded on the way out.
 
 ## Data Flow
 
@@ -207,8 +207,8 @@ The edit-model choices live in the provider configuration: `providers.upscale_mo
 
 1. User presses either upscaler on the result screen; the latent one reuses the current seed, the AI one reads model and factor from the configuration
 2. The frontend posts the displayed image (its data URL converted back to a blob) to `/api/upscale`, or re-posts the prompt to `/api/generate` with `upscale=true`
-3. `LLMService.upscale_image()` posts the image to `{llm_endpoint}/images/edits` at the computed size, or `generate_image()` posts to `/images/generations`
-4. The result replaces the displayed image, joins the history and is saved to the gallery, carrying the source image's metadata plus `upscale_data`
+3. `LLMService.upscale_image()` posts the uploaded bytes to `{llm_endpoint}/images/edits` at the computed size, or `generate_image()` posts to `/images/generations`
+4. The result replaces the displayed image, joins the history and is saved to the gallery, with the source image's metadata copied over by the endpoint
 
 ## API Endpoints
 
@@ -253,12 +253,12 @@ python -m pytest tests/ -v
 
 Test modules:
 - `test_validation.py`: Name validation
-- `test_image.py`: Image resizing, base64 encoding and PNG text metadata
+- `test_image.py`: Image resizing and base64 encoding
 - `test_profile_manager.py`: Profile CRUD operations
 - `test_preset_manager.py`: Preset CRUD operations
 - `test_llm.py`: LLM service tool-call parsing, image generation, upscaling, and model listing (mocked `httpx`)
 - `test_preset_resolution.py`: preset resolution fields (listing, stripping before upstreaming) and `/api/generate` size pass-through
-- `test_upscale_route.py`: `/api/upscale` sizing, gallery saving, metadata carried over from the source, rejected factors and non-image uploads
+- `test_upscale_route.py`: `/api/upscale` sizing, gallery saving, upload forwarded byte for byte, rejected factors and non-image uploads
 
 Frontend tests use Node's built-in test runner (no dependencies to install, Node >= 22) and cover `frontend/resolution.js`:
 

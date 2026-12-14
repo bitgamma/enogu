@@ -1,6 +1,5 @@
 """LLM service for image analysis."""
 
-import io
 import json
 
 import httpx
@@ -140,12 +139,14 @@ class LLMService:
         return _extract_image_base64(response.json(), response.content)
 
     async def upscale_image(
-        self, image: Image.Image, width: int, height: int, model: str | None = None
+        self,
+        image_bytes: bytes,
+        width: int,
+        height: int,
+        model: str | None = None,
+        content_type: str = "image/png",
     ) -> str:
         """Upscale through the edit route, the only one taking an image and a chosen size."""
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-
         payload = {
             "model": model or self.upscale_model,
             "prompt": UPSCALE_PROMPT,
@@ -160,7 +161,8 @@ class LLMService:
                 f"{self.endpoint}/images/edits",
                 headers=headers,
                 data=payload,
-                files={"image": ("image.png", buffer.getvalue(), "image/png")},
+                # As received: the endpoint carries the image's own text metadata through.
+                files={"image": ("image.png", image_bytes, content_type)},
             )
 
         if response.status_code != 200:
